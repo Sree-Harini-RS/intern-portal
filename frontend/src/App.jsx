@@ -65,6 +65,15 @@ export default function App() {
   const [expiryInput, setExpiryInput] = useState("");
   const [mentorMsgBody, setMentorMsgBody] = useState("");
 
+  // ---------------- NEW ENHANCEMENT STATE ----------------
+  const [toasts, setToasts] = useState([]);
+  const [darkMode, setDarkMode] = useState(localStorage.getItem("ip_dark") === "true");
+  const [studentStats, setStudentStats] = useState(null);
+  const [companyStats, setCompanyStats] = useState(null);
+  const [adminStats, setAdminStats] = useState(null);
+  const [timelineApp, setTimelineApp] = useState(null);
+  const [timelineData, setTimelineData] = useState([]);
+
   // ---------------- COMPANY STATE ----------------
   const [companyTab, setCompanyTab] = useState("POOL"); // POOL | INTERVIEWS | SETTINGS
   const [poolBlocked, setPoolBlocked] = useState(null);
@@ -118,6 +127,12 @@ export default function App() {
   const tomorrow = addDaysStr(1);
   const maxValidUntil = addDaysStr(180);
 
+  const showToast = (message, type = "success") => {
+    const id = Date.now();
+    setToasts((prev) => [...prev, { id, message, type }]);
+    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 3500);
+  };
+
   const authFetch = async (url, options = {}) => {
     const headers = { ...(options.headers || {}), Authorization: `Bearer ${token}` };
     const res = await fetch(url, { ...options, headers });
@@ -155,7 +170,7 @@ export default function App() {
       body: JSON.stringify(authForm),
     });
     const data = await res.json();
-    if (!res.ok) return alert(data.detail || "Authentication failed");
+    if (!res.ok) return showToast(data.detail || "Authentication failed", "error");
     saveSession(data);
   };
 
@@ -181,6 +196,7 @@ export default function App() {
       loadNotifications(),
     ]);
     setMyApps(apps);
+    authFetch(`${API}/student/stats`).then((r) => r.json()).then(setStudentStats).catch(() => {});
   };
 
   const loadCompanyData = async () => {
@@ -194,6 +210,7 @@ export default function App() {
     setPoolRequests(poolRes.requests || []);
     setInterviews(intRes);
     setCompSettings(setRes);
+    authFetch(`${API}/company/stats`).then((r) => r.json()).then(setCompanyStats).catch(() => {});
   };
 
   const loadAdminData = async () => {
@@ -202,6 +219,7 @@ export default function App() {
       loadNotifications(),
     ]);
     setAdminData(dash);
+    authFetch(`${API}/mentorfox/stats`).then((r) => r.json()).then(setAdminStats).catch(() => {});
   };
 
   useEffect(() => {
@@ -220,11 +238,41 @@ export default function App() {
     }
   }, [user, token, studentTab, companyTab, adminTab]);
 
+  useEffect(() => {
+    document.body.classList.toggle("dark", darkMode);
+    localStorage.setItem("ip_dark", darkMode);
+  }, [darkMode]);
+
   const openProtectedPdf = async (prefix, filename) => {
     const res = await authFetch(`${API}/${prefix}/resume/${filename}`);
-    if (!res.ok) return alert("Could not load resume PDF.");
+    if (!res.ok) return showToast("Could not load resume PDF.", "error");
     const blob = await res.blob();
     window.open(URL.createObjectURL(blob), "_blank");
+  };
+
+  const loadTimeline = async (appId) => {
+    const res = await authFetch(`${API}/student/applications/${appId}/timeline`);
+    if (res.ok) setTimelineData(await res.json());
+  };
+
+  const markNotifRead = async (id) => {
+    await authFetch(`${API}/auth/notifications/${id}/read`, { method: "POST" });
+    loadNotifications();
+  };
+
+  const markAllNotifsRead = async () => {
+    await authFetch(`${API}/auth/notifications/read-all`, { method: "POST" });
+    loadNotifications();
+  };
+
+  const deleteNotif = async (id) => {
+    await authFetch(`${API}/auth/notifications/${id}`, { method: "DELETE" });
+    loadNotifications();
+  };
+
+  const deleteAllNotifs = async () => {
+    await authFetch(`${API}/auth/notifications`, { method: "DELETE" });
+    loadNotifications();
   };
 
   // ---------------- STUDENT HANDLERS ----------------
@@ -258,18 +306,18 @@ export default function App() {
   };
 
   const handleNextStep = () => {
-    if (!resumeFilename) return alert("Upload your resume PDF first.");
+    if (!resumeFilename) return showToast("Upload your resume PDF first.", "error");
     const req = ["full_name", "email", "phone", "college", "department", "year_of_study"];
-    if (req.some((k) => !form[k].trim())) return alert("Complete all required fields on Step 1.");
+    if (req.some((k) => !form[k].trim())) return showToast("Complete all required fields on Step 1.", "error");
     setStep(2);
   };
 
   const handleStudentSubmit = async (e) => {
     e.preventDefault();
-    if (!form.skills.length) return alert("Add at least one skill.");
-    if (form.work_mode !== "REMOTE" && !form.location.trim()) return alert("Location is required for On-site and Hybrid.");
-    if (!form.start_date) return alert("Start date is required.");
-    if (!form.valid_until) return alert("Valid-until date is required.");
+    if (!form.skills.length) return showToast("Add at least one skill.", "error");
+    if (form.work_mode !== "REMOTE" && !form.location.trim()) return showToast("Location is required for On-site and Hybrid.", "error");
+    if (!form.start_date) return showToast("Start date is required.", "error");
+    if (!form.valid_until) return showToast("Valid-until date is required.", "error");
 
     const payload = {
       ...form,
@@ -284,20 +332,20 @@ export default function App() {
       body: JSON.stringify(payload),
     });
     const data = await res.json();
-    if (!res.ok) return alert(data.detail || "Submission failed");
+    if (!res.ok) return showToast(data.detail || "Submission failed", "error");
 
-    alert("Submitted! Your request is now in the MentorFox queue and company pool.");
+    showToast("Submitted! Your request is now in the MentorFox queue and company pool.");
     setStep(1);
     setStudentTab("DASHBOARD");
     loadStudentData();
   };
 
   const confirmSlotPick = async () => {
-    if (!pickedSlotId) return alert("Please select a slot first.");
+    if (!pickedSlotId) return showToast("Please select a slot first.", "error");
     const res = await authFetch(`${API}/student/slots/${pickedSlotId}/select`, { method: "POST" });
     const data = await res.json();
-    if (!res.ok) return alert(data.detail || "Failed to select slot");
-    alert("Slot selected! Waiting for the company to confirm.");
+    if (!res.ok) return showToast(data.detail || "Failed to select slot", "error");
+    showToast("Slot selected! Waiting for the company to confirm.");
     setSlotModalThread(null);
     setPickedSlotId(null);
     loadStudentData();
@@ -310,8 +358,8 @@ export default function App() {
       body: JSON.stringify({ valid_until: expiryInput }),
     });
     const data = await res.json();
-    if (!res.ok) return alert(data.detail || "Failed to update expiry");
-    alert("Valid-until date updated!");
+    if (!res.ok) return showToast(data.detail || "Failed to update expiry", "error");
+    showToast("Valid-until date updated!");
     setSettingsApp(null);
     loadStudentData();
   };
@@ -320,21 +368,21 @@ export default function App() {
     if (!window.confirm("Take this request down from the company pool now?")) return;
     const res = await authFetch(`${API}/student/applications/${settingsApp.id}/withdraw`, { method: "POST" });
     if (res.ok) {
-      alert("Request withdrawn from pool.");
+      showToast("Request withdrawn from pool.");
       setSettingsApp(null);
       loadStudentData();
     }
   };
 
   const sendMentorMessage = async () => {
-    if (!mentorMsgBody.trim()) return alert("Write a message first.");
+    if (!mentorMsgBody.trim()) return showToast("Write a message first.", "error");
     const res = await authFetch(`${API}/student/mentor-message`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ application_id: settingsApp?.id || null, body: mentorMsgBody }),
     });
     if (res.ok) {
-      alert("Message sent to MentorFox!");
+      showToast("Message sent to MentorFox!");
       setMentorMsgBody("");
       setSettingsApp(null);
     }
@@ -357,15 +405,15 @@ export default function App() {
   const companyDirectAccept = async (appId) => {
     const res = await authFetch(`${API}/company/requests/${appId}/accept`, { method: "POST" });
     const data = await res.json();
-    if (!res.ok) return alert(data.detail || "Cannot accept");
-    alert("Accept sent to MentorFox! MentorFox will inform the student.");
+    if (!res.ok) return showToast(data.detail || "Cannot accept", "error");
+    showToast("Accept sent to MentorFox! MentorFox will inform the student.");
     setSelectedPoolReq(null);
     loadCompanyData();
   };
 
   const companySendSlots = async () => {
     const valid = slotInputs.filter((s) => s.date && s.time);
-    if (!valid.length) return alert("Add at least one future slot with date and time.");
+    if (!valid.length) return showToast("Add at least one future slot with date and time.", "error");
     const formatted = valid.map((s) => ({
       starts_at: formatSlotDateTime(s),
       mode: s.mode,
@@ -379,9 +427,9 @@ export default function App() {
       body: JSON.stringify({ slots: formatted, company_note: scheduleNote }),
     });
     const data = await res.json();
-    if (!res.ok) return alert(data.detail || "Error sending slots");
+    if (!res.ok) return showToast(data.detail || "Error sending slots", "error");
 
-    alert("Slots sent to MentorFox to relay to the student!");
+    showToast("Slots sent to MentorFox to relay to the student!");
     setScheduleModalReq(null);
     setSelectedPoolReq(null);
     setScheduleNote("");
@@ -392,7 +440,7 @@ export default function App() {
   const companyConfirmSlot = async (slotId) => {
     const res = await authFetch(`${API}/company/slots/${slotId}/confirm`, { method: "POST" });
     if (res.ok) {
-      alert("Interview confirmed! Student contact details are now unlocked.");
+      showToast("Interview confirmed! Student contact details are now unlocked.");
       loadCompanyData();
     }
   };
@@ -404,7 +452,7 @@ export default function App() {
       body: JSON.stringify({ reason: unbookReason, note: unbookNote }),
     });
     if (res.ok) {
-      alert("Slot unbooked and student notified to pick another slot.");
+      showToast("Slot unbooked and student notified to pick another slot.");
       setUnbookSlotObj(null);
       setUnbookNote("");
       loadCompanyData();
@@ -418,8 +466,8 @@ export default function App() {
       body: JSON.stringify({ decision, note: postNotes[threadId] || "" }),
     });
     const data = await res.json();
-    if (!res.ok) return alert(data.detail || "Error");
-    alert(`${decision} sent to MentorFox for final relay!`);
+    if (!res.ok) return showToast(data.detail || "Error", "error");
+    showToast(`${decision} sent to MentorFox for final relay!`);
     loadCompanyData();
   };
 
@@ -429,7 +477,7 @@ export default function App() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ accepting_requests: compSettings.accepting_requests }),
     });
-    if (res.ok) alert("Request settings saved!");
+    if (res.ok) showToast("Request settings saved!");
   };
 
   // ---------------- MENTORFOX ADMIN HANDLERS ----------------
@@ -452,21 +500,21 @@ export default function App() {
       }),
     });
     if (res.ok) {
-      alert("Relayed to student & updated My Applications!");
+      showToast("Relayed to student & updated My Applications!");
       setRelayItem(null);
       loadAdminData();
     }
   };
 
   const adminHold = async () => {
-    if (!holdNote.trim()) return alert("Enter a note/question for the company first.");
+    if (!holdNote.trim()) return showToast("Enter a note/question for the company first.", "error");
     const res = await authFetch(`${API}/mentorfox/threads/${relayItem.thread_id}/hold`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ note_for_company: holdNote }),
     });
     if (res.ok) {
-      alert("Placed on hold and asked the company.");
+      showToast("Placed on hold and asked the company.");
       setRelayItem(null);
       loadAdminData();
     }
@@ -476,7 +524,7 @@ export default function App() {
     const res = await authFetch(`${API}/mentorfox/applications/${appId}/nudge`, { method: "POST" });
     const data = await res.json();
     if (res.ok) {
-      alert(data.message);
+      showToast(data.message);
       loadAdminData();
     }
   };
@@ -568,6 +616,14 @@ export default function App() {
 
   return (
     <div className="container">
+      <div className="toast-container">
+        {toasts.map((t) => (
+          <div key={t.id} className={`toast toast-${t.type}`}>
+            {t.message}
+          </div>
+        ))}
+      </div>
+
       {/* TOP NAVIGATION BAR */}
       <header className="navbar">
         <div>
@@ -594,17 +650,40 @@ export default function App() {
               <button className={adminTab === "COMPANIES_LOG" ? "active" : ""} onClick={() => setAdminTab("COMPANIES_LOG")}>Companies & Activity</button>
             </>
           )}
-          <button onClick={() => setShowBell(!showBell)}>Bell ({notifs.unread_count})</button>
+          <button onClick={() => setDarkMode(!darkMode)}>{darkMode ? "Light" : "Dark"}</button>
+          <button className="bell-btn" onClick={() => setShowBell(!showBell)}>
+            <span className="bell-icon">&#128276;</span>
+            {notifs.unread_count > 0 && <span className="bell-badge">{notifs.unread_count}</span>}
+          </button>
           <button className="role-btn" onClick={logout}>Logout</button>
         </div>
       </header>
 
       {showBell && (
         <div className="card bell-box">
-          <h4>Notifications</h4>
-          {notifs.notifications.length === 0 ? <p>No notifications yet.</p> : notifs.notifications.map((n) => (
-            <div key={n.id} className="notif-item">
-              <span className="badge profile">{n.channel}</span> <strong>{n.title}</strong> — {n.message}
+          <div className="between" style={{ marginBottom: "10px" }}>
+            <h4 style={{ margin: 0 }}>Notifications</h4>
+            <div className="nav-actions">
+              {notifs.unread_count > 0 && <button onClick={markAllNotifsRead} style={{ fontSize: "12px", padding: "4px 10px" }}>Mark all read</button>}
+              {notifs.notifications.length > 0 && <button className="danger" onClick={deleteAllNotifs} style={{ fontSize: "12px", padding: "4px 10px" }}>Clear all</button>}
+            </div>
+          </div>
+          {notifs.notifications.length === 0 ? <p className="hint">No notifications yet.</p> : notifs.notifications.map((n) => (
+            <div key={n.id} className={`notif-item-card ${n.is_read ? "notif-read" : ""}`}>
+              <div className="between" style={{ alignItems: "flex-start" }}>
+                <div style={{ flex: 1 }}>
+                  <div style={{ display: "flex", gap: "6px", alignItems: "center", marginBottom: "4px" }}>
+                    <span className="badge profile">{n.channel}</span>
+                    <strong style={{ fontSize: "13px" }}>{n.title}</strong>
+                  </div>
+                  <p style={{ margin: "0 0 6px", fontSize: "13px", lineHeight: 1.4 }}>{n.message}</p>
+                  <span className="notif-time">{n.created_at ? new Date(n.created_at).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) : ""}</span>
+                </div>
+                <div className="notif-actions">
+                  {!n.is_read && <button onClick={() => markNotifRead(n.id)} title="Mark as read" className="notif-action-btn">&#10003;</button>}
+                  <button onClick={() => deleteNotif(n.id)} title="Delete" className="notif-action-btn notif-delete-btn">&#10005;</button>
+                </div>
+              </div>
             </div>
           ))}
         </div>
@@ -744,6 +823,14 @@ export default function App() {
       {/* S3: MY APPLICATIONS */}
       {user.role === "STUDENT" && studentTab === "DASHBOARD" && (
         <div>
+          {studentStats && (
+            <div className="stats-row">
+              <div className="stat-card"><div className="stat-num">{studentStats.total}</div><div className="stat-label">Total</div></div>
+              <div className="stat-card stat-blue"><div className="stat-num">{studentStats.active}</div><div className="stat-label">Active</div></div>
+              <div className="stat-card stat-green"><div className="stat-num">{studentStats.approved}</div><div className="stat-label">Approved</div></div>
+              <div className="stat-card stat-purple"><div className="stat-num">{studentStats.interviews}</div><div className="stat-label">Interviews</div></div>
+            </div>
+          )}
           <h3>My Applications</h3>
           {myApps.length === 0 && <p>No applications submitted yet.</p>}
           {myApps.map((a) => {
@@ -843,6 +930,7 @@ export default function App() {
 
                 {isOpen && (
                   <div className="nav-actions" style={{ marginTop: "12px" }}>
+                    <button onClick={() => { setTimelineApp(a); loadTimeline(a.id); }}>Timeline</button>
                     <button onClick={() => { setSettingsApp(a); setExpiryInput(a.valid_until); }}>
                       Edit expiry / Settings
                     </button>
@@ -925,6 +1013,33 @@ export default function App() {
         </div>
       )}
 
+      {/* TIMELINE MODAL */}
+      {timelineApp && (
+        <div className="modal-backdrop">
+          <div className="card modal-card">
+            <h3>Activity Timeline — #{timelineApp.id}</h3>
+            {timelineData.length === 0 ? <p className="hint">No activity recorded yet.</p> : (
+              <div className="timeline">
+                {timelineData.map((e) => (
+                  <div key={e.id} className="timeline-item">
+                    <div className="timeline-dot" />
+                    <div className="timeline-content">
+                      <div className="between">
+                        <strong>{e.event}</strong>
+                        <span className="badge profile">{e.actor_role}</span>
+                      </div>
+                      <p className="hint" style={{ margin: "4px 0 0" }}>{e.detail}</p>
+                      <p className="hint" style={{ margin: "2px 0 0", fontSize: "11px" }}>{e.created_at ? new Date(e.created_at).toLocaleString() : ""}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            <button style={{ marginTop: "12px" }} onClick={() => setTimelineApp(null)}>Close</button>
+          </div>
+        </div>
+      )}
+
       {/* ==================== 2. COMPANY SCREENS (C1–C6) ==================== */}
       {user.role === "COMPANY" && companyTab === "SETTINGS" && (
         <div className="card">
@@ -964,6 +1079,14 @@ export default function App() {
 
       {user.role === "COMPANY" && companyTab === "POOL" && !selectedPoolReq && (
         <div className="card">
+          {companyStats && (
+            <div className="stats-row">
+              <div className="stat-card"><div className="stat-num">{companyStats.pool_count}</div><div className="stat-label">In Pool</div></div>
+              <div className="stat-card stat-blue"><div className="stat-num">{companyStats.active_interviews}</div><div className="stat-label">Interviews</div></div>
+              <div className="stat-card stat-green"><div className="stat-num">{companyStats.accepted}</div><div className="stat-label">Accepted</div></div>
+              <div className="stat-card stat-purple"><div className="stat-num">{companyStats.total_reviewed}</div><div className="stat-label">Reviewed</div></div>
+            </div>
+          )}
           <h3>Internship Requests Pool ({filteredPool.length})</h3>
           {poolBlocked === "PENDING_APPROVAL" && (
             <div className="alert-amber">Your company is awaiting MentorFox admin approval before pool requests become visible.</div>
@@ -1207,6 +1330,14 @@ export default function App() {
       {/* ==================== 3. MENTORFOX ADMIN SCREENS (M1–M3) ==================== */}
       {user.role === "MENTORFOX" && adminTab === "QUEUE" && (
         <div className="card">
+          {adminStats && (
+            <div className="stats-row">
+              <div className="stat-card stat-amber"><div className="stat-num">{adminStats.to_send}</div><div className="stat-label">To Send</div></div>
+              <div className="stat-card stat-red"><div className="stat-num">{adminStats.sla_breaches}</div><div className="stat-label">SLA Breaches</div></div>
+              <div className="stat-card stat-blue"><div className="stat-num">{adminStats.total_active}</div><div className="stat-label">Active Apps</div></div>
+              <div className="stat-card stat-purple"><div className="stat-num">{adminStats.pending_companies}</div><div className="stat-label">Pending Co.</div></div>
+            </div>
+          )}
           <h3>MentorFox Admin Queue</h3>
           <div className="nav-actions" style={{ marginBottom: "14px" }}>
             <button className={queueFilter === "TO_SEND" ? "active" : ""} onClick={() => setQueueFilter("TO_SEND")}>

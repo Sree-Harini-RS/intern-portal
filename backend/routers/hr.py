@@ -326,3 +326,36 @@ def resolve_mentor_message(msg_id: int, current_user: User = Depends(admin_guard
     msg.status = "RESOLVED"
     db.commit()
     return {"message": "Message marked resolved"}
+
+@router.get("/stats")
+def get_mentorfox_stats(current_user: User = Depends(admin_guard), db: Session = Depends(get_db)):
+    pending_relay_states = [
+        ThreadState.ACCEPTED_PENDING_RELAY,
+        ThreadState.SLOTS_PENDING_RELAY,
+        ThreadState.FINAL_ACCEPTED_PENDING_RELAY,
+        ThreadState.FINAL_REJECTED_PENDING_RELAY,
+    ]
+    to_send = db.query(ApplicationCompanyThread).filter(ApplicationCompanyThread.state.in_(pending_relay_states)).count()
+
+    sla_breaches = db.query(Application).filter(Application.status == ApplicationStatus.PROCESSING).count()
+
+    total_active_statuses = [
+        ApplicationStatus.UNDER_REVIEW,
+        ApplicationStatus.PROCESSING,
+        ApplicationStatus.SHORTLISTED,
+        ApplicationStatus.SLOT_SELECTED,
+        ApplicationStatus.INTERVIEW_SCHEDULED,
+    ]
+    total_active = db.query(Application).filter(Application.status.in_(total_active_statuses)).count()
+
+    pending_companies = db.query(CompanyProfile).filter(CompanyProfile.approved == False).count()
+
+    open_messages = db.query(MentorMessage).filter(MentorMessage.status == "OPEN").count()
+
+    return {
+        "to_send": to_send,
+        "sla_breaches": sla_breaches,
+        "total_active": total_active,
+        "pending_companies": pending_companies,
+        "open_messages": open_messages,
+    }

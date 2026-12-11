@@ -299,3 +299,39 @@ def send_mentor_message(
         ))
     db.commit()
     return {"message": "Sent to MentorFox"}
+
+@router.get("/applications/{app_id}/timeline")
+def get_application_timeline(
+    app_id: int,
+    current_user: User = Depends(student_guard),
+    db: Session = Depends(get_db),
+):
+    app_record = db.query(Application).filter(Application.id == app_id, Application.student_id == current_user.id).first()
+    if not app_record:
+        raise HTTPException(status_code=404, detail="Application not found")
+
+    logs = (
+        db.query(ActivityLog)
+        .filter(ActivityLog.application_id == app_id)
+        .order_by(ActivityLog.created_at.desc())
+        .all()
+    )
+    return [
+        {
+            "id": l.id,
+            "event": l.event,
+            "detail": l.detail,
+            "actor_role": l.actor_role,
+            "created_at": l.created_at.isoformat() if l.created_at else None,
+        }
+        for l in logs
+    ]
+
+@router.get("/stats")
+def get_student_stats(current_user: User = Depends(student_guard), db: Session = Depends(get_db)):
+    apps = db.query(Application).filter(Application.student_id == current_user.id).all()
+    total = len(apps)
+    active = sum(1 for a in apps if a.status in (ApplicationStatus.UNDER_REVIEW, ApplicationStatus.PROCESSING, ApplicationStatus.SHORTLISTED, ApplicationStatus.SLOT_SELECTED, ApplicationStatus.INTERVIEW_SCHEDULED))
+    approved = sum(1 for a in apps if a.status == ApplicationStatus.APPROVED)
+    interviews = sum(1 for a in apps if a.status in (ApplicationStatus.INTERVIEW_SCHEDULED, ApplicationStatus.SLOT_SELECTED, ApplicationStatus.SHORTLISTED))
+    return {"total": total, "active": active, "approved": approved, "interviews": interviews}

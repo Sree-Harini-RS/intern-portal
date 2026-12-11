@@ -448,3 +448,19 @@ def post_interview_decision(
 
     db.commit()
     return {"message": "Decision queued for MentorFox relay"}
+
+@router.get("/stats")
+def get_company_stats(current_user: User = Depends(company_guard), db: Session = Depends(get_db)):
+    threads = db.query(ApplicationCompanyThread).filter(ApplicationCompanyThread.company_id == current_user.id).all()
+    total_reviewed = len(threads)
+    active_interviews = sum(1 for t in threads if t.state in (ThreadState.SLOTS_PENDING_RELAY, ThreadState.SLOTS_SENT, ThreadState.SLOT_PICKED, ThreadState.CONFIRMED))
+    accepted = sum(1 for t in threads if t.state in (ThreadState.FINAL_ACCEPTED, ThreadState.FINAL_ACCEPTED_PENDING_RELAY, ThreadState.ACCEPTED_PENDING_RELAY))
+
+    prof = db.query(CompanyProfile).filter(CompanyProfile.user_id == current_user.id).first()
+    today_str = datetime.utcnow().strftime("%Y-%m-%d")
+    pool_count = 0
+    if prof and prof.approved and prof.accepting_requests:
+        active_statuses = [ApplicationStatus.UNDER_REVIEW, ApplicationStatus.PROCESSING, ApplicationStatus.SHORTLISTED, ApplicationStatus.SLOT_SELECTED, ApplicationStatus.INTERVIEW_SCHEDULED]
+        pool_count = db.query(Application).filter(Application.status.in_(active_statuses), Application.valid_until >= today_str).count()
+
+    return {"total_reviewed": total_reviewed, "active_interviews": active_interviews, "accepted": accepted, "pool_count": pool_count}
